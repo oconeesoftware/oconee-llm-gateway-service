@@ -6,13 +6,7 @@ from openai import AsyncOpenAI, OpenAIError
 from openai.types.chat import ChatCompletionMessageParam
 
 from llm_gateway.errors import ProviderError
-from llm_gateway.providers.base import (
-    CompletionResult,
-    LLMProvider,
-    ProviderStreamEvent,
-    StreamCompleted,
-    TextDelta,
-)
+from llm_gateway.providers.base import CompletionResult, LLMProvider
 from llm_gateway.schemas import ChatMessage, ChatRequest, Usage
 
 
