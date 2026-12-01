@@ -1,0 +1,31 @@
+"""HTTP routes. Handlers stay thin: validate, delegate, translate errors."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from llm_gateway import __version__
+from llm_gateway.api.dependencies import get_gateway
+from llm_gateway.errors import AllProvidersFailedError
+from llm_gateway.schemas import ChatRequest, ChatResponse, HealthResponse
+from llm_gateway.services import GatewayService
+
+router = APIRouter()
+GatewayDep = Annotated[GatewayService, Depends(get_gateway)]
+
+
+@router.get("/health", response_model=HealthResponse)
+async def health(gateway: GatewayDep) -> HealthResponse:
+    return HealthResponse(
+        status="ok",
+        version=__version__,
+        providers=gateway.available_providers(),
+    )
+
+
+@router.post("/v1/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest, gateway: GatewayDep) -> ChatResponse:
+    try:
+        return await gateway.chat(request)
+    except AllProvidersFailedError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
