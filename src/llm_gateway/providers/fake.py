@@ -5,6 +5,7 @@ no network: local development, CI, and demos all exercise the real routing,
 validation, and serialization code paths against it.
 """
 
+import json
 from collections.abc import AsyncIterator
 
 from llm_gateway.providers.base import CompletionResult, LLMProvider
@@ -26,7 +27,20 @@ class FakeProvider(LLMProvider):
         )
 
     async def complete(self, request: ChatRequest, model: str) -> CompletionResult:
-        content = self._render(request, model)
+        if request.response_format == "json":
+            last_user_message = next(
+                (
+                    message.content
+                    for message in reversed(request.messages)
+                    if message.role == "user"
+                ),
+                "",
+            )
+            content = json.dumps(
+                {"provider": "fake", "model": model, "message": last_user_message}
+            )
+        else:
+            content = self._render(request, model)
         input_tokens = sum(len(message.content.split()) for message in request.messages)
         return CompletionResult(
             content=content,

@@ -33,6 +33,11 @@ class OpenAIProvider(LLMProvider):
                 messages=messages,
                 max_tokens=request.max_tokens,
                 temperature=request.temperature,
+                response_format=(
+                    {"type": "json_object"}
+                    if request.response_format == "json"
+                    else {"type": "text"}
+                ),
             )
         except OpenAIError as exc:
             raise ProviderError(f"OpenAI request failed: {exc}") from exc

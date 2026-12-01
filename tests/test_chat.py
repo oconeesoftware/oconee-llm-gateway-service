@@ -1,3 +1,5 @@
+import json
+
 from fastapi.testclient import TestClient
 
 
@@ -33,3 +35,29 @@ def test_chat_rejects_out_of_range_temperature(client: TestClient) -> None:
     )
 
     assert response.status_code == 422
+
+
+def test_chat_response_includes_estimated_cost(client: TestClient) -> None:
+    response = client.post(
+        "/v1/chat",
+        json={"messages": [{"role": "user", "content": "Hello gateway"}]},
+    )
+
+    assert response.status_code == 200
+    # The fake model is priced at zero, so the estimate is exactly 0.0.
+    assert response.json()["estimated_cost_usd"] == 0.0
+
+
+def test_chat_json_mode_returns_valid_json(client: TestClient) -> None:
+    response = client.post(
+        "/v1/chat",
+        json={
+            "messages": [{"role": "user", "content": "Hello gateway"}],
+            "response_format": "json",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = json.loads(response.json()["content"])
+    assert payload["provider"] == "fake"
+    assert payload["message"] == "Hello gateway"

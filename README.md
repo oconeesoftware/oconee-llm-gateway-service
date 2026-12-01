@@ -79,10 +79,11 @@ Interactive API docs are served at `/docs` (Swagger UI) and `/redoc`.
 | POST   | `/v1/chat/stream` | The same completion, streamed as server-sent events |
 
 `POST /v1/chat` accepts `messages` (required), and optional `provider`,
-`model`, `max_tokens` (1–8192), and `temperature` (0–2). Responses include
-the serving `provider` and `model`, token `usage`, and `latency_ms`. When
-every configured provider fails, the API returns `502` with the per-provider
-errors.
+`model`, `max_tokens` (1–8192), `temperature` (0–2), and `response_format`
+(`"text"` or `"json"`). Responses include the serving `provider` and
+`model`, token `usage`, `latency_ms`, and `estimated_cost_usd` (from the
+per-model pricing table; `null` for unpriced models). When every configured
+provider fails, the API returns `502` with the per-provider errors.
 
 `POST /v1/chat/stream` takes the same request and responds with
 server-sent events: a series of `{"type": "delta", "content": …}` events,
@@ -122,9 +123,7 @@ docker run -p 8000:8000 --env-file .env llm-gateway-service
 
 ## Roadmap
 
-- Per-request cost estimation from token usage
 - API-key authentication and per-client rate limiting
-- Structured-output mode (JSON schema responses)
 - Request logging and Prometheus metrics
 
 ## Learning notes

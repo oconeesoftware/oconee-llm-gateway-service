@@ -23,6 +23,7 @@ class ChatRequest(BaseModel):
     model: str | None = None
     max_tokens: int = Field(default=1024, gt=0, le=8192)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    response_format: Literal["text", "json"] = "text"
 
 
 class Usage(BaseModel):
@@ -41,6 +42,7 @@ class ChatResponse(BaseModel):
     content: str
     usage: Usage
     latency_ms: float
+    estimated_cost_usd: float | None = None
 
 
 class HealthResponse(BaseModel):
@@ -64,6 +66,7 @@ class StreamDone(BaseModel):
     model: str
     usage: Usage
     latency_ms: float
+    estimated_cost_usd: float | None = None
 
 
 class StreamError(BaseModel):

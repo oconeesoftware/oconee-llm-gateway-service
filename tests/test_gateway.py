@@ -75,3 +75,25 @@ def test_usage_total_tokens() -> None:
     usage = Usage(input_tokens=11, output_tokens=7)
 
     assert usage.total_tokens == 18
+
+
+class PricedProvider(LLMProvider):
+    name = "openai"
+
+    async def complete(self, request: ChatRequest, model: str) -> CompletionResult:
+        return CompletionResult(
+            content="priced reply",
+            model="gpt-4o-mini",
+            usage=Usage(input_tokens=1_000_000, output_tokens=1_000_000),
+        )
+
+
+async def test_chat_response_carries_estimated_cost() -> None:
+    providers: dict[ProviderName, LLMProvider] = {"openai": PricedProvider()}
+    gateway = GatewayService(
+        providers=providers, default_provider="openai", default_models=DEFAULT_MODELS
+    )
+
+    response = await gateway.chat(request())
+
+    assert response.estimated_cost_usd == 0.75
