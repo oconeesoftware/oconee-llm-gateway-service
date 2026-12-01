@@ -6,6 +6,8 @@ content is a list of typed blocks rather than a single string, and current
 Claude models no longer accept a temperature parameter.
 """
 
+from collections.abc import AsyncIterator
+
 from anthropic import AnthropicError, AsyncAnthropic
 from anthropic.types import MessageParam, TextBlock
 
@@ -54,3 +56,24 @@ class AnthropicProvider(LLMProvider):
             output_tokens=response.usage.output_tokens,
         )
         return CompletionResult(content=content, model=response.model, usage=usage)
+
+    async def stream(self, request: ChatRequest, model: str) -> AsyncIterator[str]:
+        system = "\n".join(
+            message.content for message in request.messages if message.role == "system"
+        )
+        turns = [
+            _to_anthropic_message(message)
+            for message in request.messages
+            if message.role != "system"
+        ]
+        try:
+            async with self._client.messages.stream(
+                model=model,
+                messages=turns,
+                system=system,
+                max_tokens=request.max_tokens,
+            ) as stream:
+                async for text in stream.text_stream:
+                    yield text
+        except AnthropicError as exc:
+            raise ProviderError(f"Anthropic stream failed: {exc}") from exc

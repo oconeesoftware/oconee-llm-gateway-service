@@ -47,3 +47,30 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
     version: str
     providers: dict[str, bool]
+
+
+class StreamDelta(BaseModel):
+    """One chunk of a streamed completion (server-sent event payload)."""
+
+    type: Literal["delta"] = "delta"
+    content: str
+
+
+class StreamDone(BaseModel):
+    """Terminal event of a successful stream, with usage and timing."""
+
+    type: Literal["done"] = "done"
+    provider: ProviderName
+    model: str
+    usage: Usage
+    latency_ms: float
+
+
+class StreamError(BaseModel):
+    """Terminal event of a failed stream."""
+
+    type: Literal["error"] = "error"
+    detail: str
+
+
+StreamEvent = StreamDelta | StreamDone | StreamError

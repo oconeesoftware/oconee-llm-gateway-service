@@ -17,6 +17,8 @@ in front of the vendors:
   the next configured provider before the caller ever sees a failure.
 - **Usage and latency on every response** — token counts and timing are part
   of the response schema, not an afterthought.
+- **Streaming** — `POST /v1/chat/stream` delivers tokens as server-sent
+  events, with the same fallback rules up to the first token.
 - **Runnable with zero API keys** — a deterministic fake provider is built in,
   so local development, CI, and demos exercise the real code paths offline.
 
@@ -70,16 +72,22 @@ Interactive API docs are served at `/docs` (Swagger UI) and `/redoc`.
 
 ## API
 
-| Method | Path       | Description                                        |
-| ------ | ---------- | -------------------------------------------------- |
-| GET    | `/health`  | Service status and which providers are configured  |
-| POST   | `/v1/chat` | Chat completion with provider fallback             |
+| Method | Path             | Description                                        |
+| ------ | ---------------- | -------------------------------------------------- |
+| GET    | `/health`        | Service status and which providers are configured  |
+| POST   | `/v1/chat`       | Chat completion with provider fallback             |
+| POST   | `/v1/chat/stream` | The same completion, streamed as server-sent events |
 
 `POST /v1/chat` accepts `messages` (required), and optional `provider`,
 `model`, `max_tokens` (1–8192), and `temperature` (0–2). Responses include
 the serving `provider` and `model`, token `usage`, and `latency_ms`. When
 every configured provider fails, the API returns `502` with the per-provider
 errors.
+
+`POST /v1/chat/stream` takes the same request and responds with
+server-sent events: a series of `{"type": "delta", "content": …}` events,
+then one terminal `{"type": "done", …}` carrying usage and latency — or a
+`{"type": "error", …}` event if the stream fails.
 
 ## Configuration
 
@@ -114,7 +122,6 @@ docker run -p 8000:8000 --env-file .env llm-gateway-service
 
 ## Roadmap
 
-- Streaming responses (SSE) across providers
 - Per-request cost estimation from token usage
 - API-key authentication and per-client rate limiting
 - Structured-output mode (JSON schema responses)

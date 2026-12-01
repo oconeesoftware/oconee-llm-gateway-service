@@ -57,6 +57,45 @@ its own explanation here — read the step, then read the diff.
    prove the gateway still answers — then break the fake and watch the
    `AllProvidersFailedError` test pattern catch it.
 
-## Step 2 — (next) Streaming responses
+## Step 2 — Streaming responses (server-sent events)
 
-Server-sent events across providers, so clients see tokens as they arrive.
+**What was added**
+
+- A `stream()` method on the provider interface. The base class provides a
+  default — complete the request, yield the whole text once — so every
+  provider streams; OpenAI and Anthropic override it with true token
+  streaming (`stream=True` on chat completions; `messages.stream()` with its
+  `text_stream` on Anthropic), and the fake yields word by word.
+- `GatewayService.stream_chat()`: an async generator yielding typed events —
+  `StreamDelta` per chunk, then one terminal `StreamDone` (provider, model,
+  usage, latency) or `StreamError`.
+- `POST /v1/chat/stream`: a FastAPI `StreamingResponse` with media type
+  `text/event-stream`, serializing each event as an SSE `data:` line.
+
+**The design decision worth understanding: fallback has a commit point.**
+For a normal request, fallback is invisible — no output exists until a
+provider succeeds. In a stream, the client starts receiving text
+immediately, and text from two different models spliced together is worse
+than an honest error. So the gateway peeks at the *first* chunk before
+committing: a provider that fails before producing anything falls back
+silently, exactly like Step 1; a provider that fails *after* the first
+delta ends the stream with an error event instead. That rule is encoded in
+`tests/test_stream.py` — one test per case.
+
+**One honest simplification**: streamed responses estimate token usage from
+word counts, because the two SDKs report streaming usage differently
+(OpenAI in a final usage chunk, Anthropic across message events). Wiring
+each provider's native usage through the stream interface is a clean
+follow-up refactor.
+
+**Try it yourself**
+
+1. `curl -N localhost:8000/v1/chat/stream -H 'Content-Type: application/json'
+   -d '{"messages":[{"role":"user","content":"Hello gateway"}]}'` and watch
+   the events arrive one at a time.
+2. Read `stream_chat()` and find the exact line where fallback stops being
+   possible. Then read the mid-stream test and see it enforced.
+
+## Step 3 — (next) Cost estimation and structured outputs
+
+Per-model pricing applied to token usage, and a JSON-schema response mode.
