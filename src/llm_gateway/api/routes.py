@@ -1,8 +1,10 @@
 """HTTP routes. Handlers stay thin: validate, delegate, translate errors."""
 
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 
 from llm_gateway import __version__
 from llm_gateway.api.dependencies import get_gateway
@@ -29,3 +31,14 @@ async def chat(request: ChatRequest, gateway: GatewayDep) -> ChatResponse:
         return await gateway.chat(request)
     except AllProvidersFailedError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/v1/chat/stream")
+async def chat_stream(request: ChatRequest, gateway: GatewayDep) -> StreamingResponse:
+    """The same completion as /v1/chat, streamed as server-sent events."""
+
+    async def event_source() -> AsyncIterator[str]:
+        async for event in gateway.stream_chat(request):
+            yield f"data: {event.model_dump_json()}\n\n"
+
+    return StreamingResponse(event_source(), media_type="text/event-stream")

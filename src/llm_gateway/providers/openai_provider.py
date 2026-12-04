@@ -1,5 +1,7 @@
 """OpenAI provider, built on the official AsyncOpenAI client."""
 
+from collections.abc import AsyncIterator
+
 from openai import AsyncOpenAI, OpenAIError
 from openai.types.chat import ChatCompletionMessageParam
 
@@ -41,3 +43,19 @@ class OpenAIProvider(LLMProvider):
             output_tokens=response.usage.completion_tokens if response.usage else 0,
         )
         return CompletionResult(content=content, model=response.model, usage=usage)
+
+    async def stream(self, request: ChatRequest, model: str) -> AsyncIterator[str]:
+        messages = [_to_openai_message(message) for message in request.messages]
+        try:
+            stream = await self._client.chat.completions.create(
+                model=model,
+                messages=messages,
+                max_tokens=request.max_tokens,
+                temperature=request.temperature,
+                stream=True,
+            )
+            async for chunk in stream:
+                if chunk.choices and chunk.choices[0].delta.content:
+                    yield chunk.choices[0].delta.content
+        except OpenAIError as exc:
+            raise ProviderError(f"OpenAI stream failed: {exc}") from exc

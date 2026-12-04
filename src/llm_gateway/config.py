@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "llm-gateway-service"
-    app_version: str = "0.1.0"
+    app_version: str = "0.2.0"
     environment: Literal["local", "test", "production"] = "local"
 
     openai_api_key: SecretStr | None = None
