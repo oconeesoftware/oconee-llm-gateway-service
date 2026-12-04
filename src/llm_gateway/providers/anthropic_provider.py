@@ -3,9 +3,13 @@
 Anthropic's API differs from OpenAI's in ways this class absorbs:
 system prompts travel as a separate parameter (not a message), the response
 content is a list of typed blocks rather than a single string, and current
-Claude models no longer accept a temperature parameter.
+Claude models no longer accept a temperature parameter. There is also no
+native JSON mode, so JSON responses are requested by instruction and then
+validated — an unparseable reply raises ProviderError, which lets the
+gateway fall back to another provider instead of returning broken JSON.
 """
 
+import json
 from collections.abc import AsyncIterator
 
 from anthropic import AnthropicError, AsyncAnthropic
@@ -33,6 +37,9 @@ class AnthropicProvider(LLMProvider):
         system = "\n".join(
             message.content for message in request.messages if message.role == "system"
         )
+        if request.response_format == "json":
+            instruction = "Respond with valid JSON only. No prose, no markdown, no code fences."
+            system = f"{system}\n{instruction}" if system else instruction
         turns = [
             _to_anthropic_message(message)
             for message in request.messages
@@ -51,6 +58,11 @@ class AnthropicProvider(LLMProvider):
         content = "".join(
             block.text for block in response.content if isinstance(block, TextBlock)
         )
+        if request.response_format == "json":
+            try:
+                json.loads(content)
+            except json.JSONDecodeError as exc:
+                raise ProviderError(f"Anthropic returned invalid JSON: {exc}") from exc
         usage = Usage(
             input_tokens=response.usage.input_tokens,
             output_tokens=response.usage.output_tokens,

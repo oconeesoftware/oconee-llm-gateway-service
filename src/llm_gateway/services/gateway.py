@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Mapping
 from uuid import uuid4
 
 from llm_gateway.errors import AllProvidersFailedError, ProviderError
+from llm_gateway.pricing import estimate_cost_usd
 from llm_gateway.providers.base import LLMProvider
 from llm_gateway.schemas import (
     ChatRequest,
@@ -71,6 +72,7 @@ class GatewayService:
                 content=result.content,
                 usage=result.usage,
                 latency_ms=round(latency_ms, 2),
+                estimated_cost_usd=estimate_cost_usd(result.model, result.usage),
             )
         raise AllProvidersFailedError(errors)
 
@@ -110,16 +112,18 @@ class GatewayService:
                 return
 
             latency_ms = (time.perf_counter() - started) * 1000
+            stream_usage = Usage(
+                input_tokens=sum(
+                    len(message.content.split()) for message in request.messages
+                ),
+                output_tokens=len(accumulated.split()),
+            )
             yield StreamDone(
                 provider=name,
                 model=model,
-                usage=Usage(
-                    input_tokens=sum(
-                        len(message.content.split()) for message in request.messages
-                    ),
-                    output_tokens=len(accumulated.split()),
-                ),
+                usage=stream_usage,
                 latency_ms=round(latency_ms, 2),
+                estimated_cost_usd=estimate_cost_usd(model, stream_usage),
             )
             return
         yield StreamError(detail=str(AllProvidersFailedError(errors)))

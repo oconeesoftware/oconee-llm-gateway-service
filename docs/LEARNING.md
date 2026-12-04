@@ -96,6 +96,48 @@ follow-up refactor.
 2. Read `stream_chat()` and find the exact line where fallback stops being
    possible. Then read the mid-stream test and see it enforced.
 
-## Step 3 — (next) Cost estimation and structured outputs
+## Step 3 — Cost estimation and JSON mode
 
-Per-model pricing applied to token usage, and a JSON-schema response mode.
+**What changed**
+
+- A pricing module (`pricing.py`): one table of published per-model prices
+  (USD per 1M input/output tokens) and one function, `estimate_cost_usd`.
+  Every chat response — and the terminal event of every stream — now carries
+  `estimated_cost_usd`. A model that isn't in the table returns `None`:
+  the API says "unknown" instead of inventing a number.
+- A `response_format` field on the request: `"text"` (default) or `"json"`.
+  The interesting part is how differently the providers support it:
+  - OpenAI has a native JSON mode — the provider passes
+    `response_format={"type": "json_object"}` to the SDK.
+  - Anthropic has no equivalent switch, so the provider appends a
+    "valid JSON only" instruction to the system prompt and then *validates*
+    the reply with `json.loads`. An unparseable reply raises `ProviderError`
+    — which means the Step 1 fallback machinery automatically retries on the
+    next provider instead of returning broken JSON to the client.
+  - The fake provider returns a small JSON object, so JSON mode is fully
+    testable offline.
+
+**Concepts to take away**
+
+- *One contract, uneven capabilities*: a gateway's job is to hide vendor
+  differences, but the honest way to hide them differs — a native flag where
+  one exists, instruction + validation where it doesn't.
+- *Validation as control flow*: parsing the response isn't just checking;
+  failing the check feeds the existing error path, so a quality problem gets
+  the same recovery as an outage.
+- *Prices are configuration*: rates change, so they live in one table at the
+  edge of the system, and "unpriced" is an explicit state, not a zero.
+
+**Try it yourself**
+
+1. `curl -s localhost:8000/v1/chat -H 'Content-Type: application/json' -d
+   '{"messages":[{"role":"user","content":"Hi"}], "response_format":"json"}'`
+   and pipe the `content` field through `python -m json.tool`.
+2. Add a row to `MODEL_PRICES` for a model you use, with its real published
+   price, and watch estimates appear for it.
+3. In `tests/test_pricing.py`, change one expected value and confirm the
+   suite catches the arithmetic — cost code should be boring and exact.
+
+## Step 4 — (next) API-key authentication and rate limiting
+
+Per-client API keys on the chat endpoints, with a token-bucket rate limiter.
