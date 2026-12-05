@@ -21,6 +21,9 @@ in front of the vendors:
   events, with the same fallback rules up to the first token.
 - **Runnable with zero API keys** — a deterministic fake provider is built in,
   so local development, CI, and demos exercise the real code paths offline.
+- **Client authentication and rate limiting** — optional per-client API keys
+  (`X-API-Key` header, stored only as SHA-256 hashes) with a per-key
+  fixed-window rate limit on the chat endpoints.
 
 ## Architecture
 
@@ -90,6 +93,11 @@ server-sent events: a series of `{"type": "delta", "content": …}` events,
 then one terminal `{"type": "done", …}` carrying usage and latency — or a
 `{"type": "error", …}` event if the stream fails.
 
+When API keys are configured (see below), both chat endpoints require an
+`X-API-Key` header: a missing or invalid key returns `401`, and exceeding
+the per-key rate limit returns `429` with a `Retry-After` header.
+`GET /health` is never authenticated or throttled, so probes keep working.
+
 ## Configuration
 
 All configuration is environment-driven and validated at startup
@@ -102,6 +110,9 @@ All configuration is environment-driven and validated at startup
 | `LLM_GATEWAY_DEFAULT_PROVIDER`      | `openai`           | Provider tried first           |
 | `LLM_GATEWAY_REQUEST_TIMEOUT_SECONDS` | `30`             | Per-provider request timeout   |
 | `LLM_GATEWAY_ENVIRONMENT`           | `local`            | `local` / `test` / `production` |
+| `LLM_GATEWAY_API_KEYS`              | — (auth disabled)  | Comma-separated client API keys for the chat endpoints |
+| `LLM_GATEWAY_RATE_LIMIT_REQUESTS`   | `60`               | Requests allowed per key per window |
+| `LLM_GATEWAY_RATE_LIMIT_WINDOW_SECONDS` | `60`           | Rate-limit window length, seconds |
 
 ## Development
 
@@ -123,8 +134,8 @@ docker run -p 8000:8000 --env-file .env llm-gateway-service
 
 ## Roadmap
 
-- API-key authentication and per-client rate limiting
 - Request logging and Prometheus metrics
+- A shared (Redis) rate-limit store for multi-instance deployments
 
 ## Learning notes
 
