@@ -138,6 +138,57 @@ follow-up refactor.
 3. In `tests/test_pricing.py`, change one expected value and confirm the
    suite catches the arithmetic — cost code should be boring and exact.
 
-## Step 4 — (next) API-key authentication and rate limiting
+## Step 4 — API-key authentication and rate limiting
 
-Per-client API keys on the chat endpoints, with a token-bucket rate limiter.
+**What was added**
+
+- Client API keys on the two chat endpoints, sent as an `X-API-Key` header.
+  Keys are configured with `LLM_GATEWAY_API_KEYS` as a comma-separated list
+  (the same environment-driven settings pattern as everything else) and are
+  **hashed with SHA-256 at startup** — the service keeps only the hashes, and
+  comparisons use `hmac.compare_digest`, so neither logs nor a memory dump
+  can leak a usable key.
+- A guard dependency (`require_client` in `api/dependencies.py`) that runs
+  before both chat handlers: authenticate first, then rate-limit. Failures
+  use the service's existing error shape — `401 {"detail": "Missing or
+  invalid API key"}` and `429 {"detail": "Rate limit exceeded"}` with a
+  `Retry-After` header.
+- A fixed-window rate limiter (`security.py`): at most
+  `LLM_GATEWAY_RATE_LIMIT_REQUESTS` requests (default 60) per
+  `LLM_GATEWAY_RATE_LIMIT_WINDOW_SECONDS` (default 60) **per key**, so one
+  noisy client can't consume another client's quota. Its clock is
+  injectable, which is how the tests prove window recovery without sleeping.
+- `/health` is deliberately *not* guarded: load balancers and uptime probes
+  don't have API keys, and a health check that can return 401/429 is worse
+  than useless during an incident.
+
+**Concepts to take away**
+
+- *Disabled means absent*: with no keys configured, auth is off and local
+  development works with zero configuration — the same convention as the
+  fake provider and the optional vendor keys. Turning auth on is purely a
+  deployment decision.
+- *Hash, don't store*: anything you would be embarrassed to see in a log
+  file should only ever exist as a hash (or a `SecretStr`) inside the
+  process.
+- *Order matters in a guard*: authentication runs before rate limiting, so
+  an unauthenticated caller can't burn a real client's quota — and the two
+  rejections stay distinguishable (401 vs 429).
+
+**One honest limitation**: the limiter's counters live in process memory.
+That's fine for a single instance, but N replicas each allow N× the limit,
+and a restart resets every window. A shared store (Redis, with the same
+`check(key_id)` interface) is the production follow-up — the limiter is one
+small class precisely so that swap stays small.
+
+**Try it yourself**
+
+1. Start the service with `LLM_GATEWAY_API_KEYS=test-key` and call
+   `POST /v1/chat` three ways: no header (401), a wrong key (401), and
+   `-H 'X-API-Key: test-key'` (200).
+2. Set `LLM_GATEWAY_RATE_LIMIT_REQUESTS=3`, send four requests with the
+   key, and read the `Retry-After` header on the 429. Wait it out and watch
+   the same key succeed again.
+3. In `tests/test_auth.py`, find the test that drives the limiter with a
+   fake clock — then lower `max_requests` there and watch exactly which
+   assertions move.
